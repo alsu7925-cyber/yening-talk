@@ -89,6 +89,19 @@
   .bubble.imgs{padding:4px}
   .bubble.imgs img{border-radius:12px; margin:0}
   .bubble .cap{margin-top:6px}
+  /* ---------- file card ---------- */
+  .bubble.fileonly{padding:6px}
+  .fcard{display:flex; align-items:center; gap:10px; background:#FFF7FA; border:1px solid var(--line);
+    border-radius:13px; padding:8px 10px}
+  .row.me .fcard{background:#fff}
+  .fcard .ficon{width:36px;height:36px;flex:0 0 36px;border-radius:11px;background:#fff;display:grid;place-items:center;
+    font-size:18px; box-shadow:0 1px 4px rgba(226,160,182,.18)}
+  .fcard .fmeta{flex:1; min-width:0; text-decoration:none; color:inherit}
+  .fcard .fmeta b{display:block; font-size:13.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  .fcard .fmeta small{display:block; color:#A2778A; font-size:11px; margin-top:1px}
+  .fcard .fdl{flex:0 0 auto; width:30px; height:30px; border-radius:10px; background:#FDEBF1; color:#8A5566;
+    display:grid; place-items:center; font-size:15px; text-decoration:none}
+  .fcard .fdl:active{background:#F8BBD0}
   .empty{text-align:center; color:#C0A2AE; font-size:13px; padding:40px 20px; line-height:1.9}
   /* ---------- composer ---------- */
   #composer{flex:0 0 auto; background:var(--cream); border-top:1px solid var(--line);
@@ -138,6 +151,11 @@
     #app{height:100dvh; border-left:1px solid var(--line); border-right:1px solid var(--line)}
     .body{max-width:62%}
   }
+  @media (max-width:420px){
+    #composer{gap:6px; padding-left:8px; padding-right:8px}
+    .cbtn{width:34px; height:34px; flex:0 0 34px; font-size:16px; border-radius:12px}
+    .send{padding:0 12px; font-size:13.5px; height:36px}
+  }
 </style>
 </head>
 <body>
@@ -167,6 +185,8 @@
   <div id="composer">
     <button class="cbtn" id="btnPhoto" title="사진">📷</button>
     <input type="file" id="fileInput" accept="image/*" style="display:none">
+    <button class="cbtn" id="btnFile" title="파일 (엑셀·워드·한글·PDF 등)">📎</button>
+    <input type="file" id="fileInput2" accept=".xlsx,.xls,.csv,.docx,.doc,.pptx,.ppt,.hwp,.hwpx,.pdf,.txt,.md,.zip,.rtf,.json,image/*" style="display:none">
     <textarea id="input" rows="1" placeholder="메시지를 입력하세요" enterkeyhint="send"></textarea>
     <button class="send" id="btnSend">전송</button>
   </div>
@@ -344,15 +364,45 @@ function applyMsgs(list, reset){
   if(stick) requestAnimationFrame(()=>{ el.scrollTop = el.scrollHeight; });
 }
 
+/* 파일 카드 */
+const EXT_INFO = {
+  pdf:["📄","PDF"], xls:["📊","엑셀"], xlsx:["📊","엑셀"], csv:["📊","CSV"],
+  doc:["📝","워드"], docx:["📝","워드"], ppt:["📽️","PPT"], pptx:["📽️","PPT"],
+  hwp:["📃","한글"], hwpx:["📃","한글"], txt:["🗒️","텍스트"], md:["🗒️","텍스트"],
+  zip:["🗜️","압축"], rtf:["📝","문서"], json:["⚙️","JSON"]
+};
+function extOfName(n){ const m = /\.([A-Za-z0-9]{1,8})$/.exec(n || ""); return m ? m[1].toLowerCase() : ""; }
+function sizeLabel(n){
+  n = Number(n) || 0;
+  if(n < 1024) return n + "B";
+  if(n < 1024 * 1024) return (n / 1024).toFixed(n < 10240 ? 1 : 0) + "KB";
+  return (n / 1024 / 1024).toFixed(1) + "MB";
+}
+function fileCardHTML(m){
+  const name = m.file_name || "파일";
+  const ext = extOfName(name);
+  const info = EXT_INFO[ext] || ["📎", ext ? ext.toUpperCase() : "파일"];
+  const url = m.file_url;
+  const dl = url + (url.indexOf("?") >= 0 ? "&" : "?") + "download=" + encodeURIComponent(name);
+  return '<div class="fcard">' +
+      '<span class="ficon">' + info[0] + '</span>' +
+      '<a class="fmeta" href="' + esc(url) + '" target="_blank" rel="noopener"><b>' + esc(name) + '</b>' +
+        '<small>' + esc(info[1]) + ' · ' + esc(sizeLabel(m.file_size)) + '</small></a>' +
+      '<a class="fdl" href="' + esc(dl) + '" title="내려받기">⬇</a>' +
+    '</div>';
+}
+
 function rowHTML(m){
   const mine = ME && m.who === ME;
   const k = kindOf(m);
   const who = esc(m.who);
   const body = [];
   const hasText = !!(m.text && m.text.trim());
+  const hasFile = !!m.file_url;
   if(m.img_url) body.push('<img src="' + esc(m.img_url) + '" alt="사진" data-img="' + esc(m.img_url) + '">');
+  if(hasFile) body.push(fileCardHTML(m));
   if(hasText) body.push('<div class="cap">' + esc(m.text) + '</div>');
-  const bubbleCls = (m.img_url && !hasText) ? 'bubble imgs' : 'bubble';
+  const bubbleCls = (m.img_url && !hasText) ? 'bubble imgs' : ((hasFile && !hasText) ? 'bubble fileonly' : 'bubble');
   return '<div class="row' + (mine ? ' me' : '') + '">' +
     '<div class="av ' + esc(k) + '">' + esc(initial(m.who)) + '</div>' +
     '<div class="body">' +
@@ -396,29 +446,51 @@ async function sendText(){
   $("btnSend").disabled = false;
 }
 
-/* ============ 사진 ============ */
+/* ============ 사진 · 파일 ============ */
+const MAX_IMG_BYTES = 5 * 1024 * 1024;
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+
 $("btnPhoto").onclick = () => $("fileInput").click();
-$("fileInput").onchange = async (e) => {
+$("btnFile").onclick = () => $("fileInput2").click();
+$("fileInput").onchange = (e) => uploadPicked(e);
+$("fileInput2").onchange = (e) => uploadPicked(e);
+
+async function uploadPicked(e){
   const f = e.target.files && e.target.files[0];
   e.target.value = "";
   if(!f) return;
-  if(f.size > 5 * 1024 * 1024){ toast("5MB 이하 사진만 올릴 수 있어요"); return; }
+  const isImg = (f.type || "").startsWith("image/");
+  if(f.size > (isImg ? MAX_IMG_BYTES : MAX_FILE_BYTES)){
+    toast(isImg ? "사진은 5MB까지 올릴 수 있어요" : "파일은 20MB까지 올릴 수 있어요");
+    return;
+  }
   const cap = input.value.trim();
-  $("btnPhoto").disabled = true; toast("사진 올리는 중…", 8000);
+  const headers = {
+    "x-key": KEY,
+    "Content-Type": f.type || (isImg ? "image/jpeg" : "application/octet-stream"),
+    "x-caption": encodeURIComponent(cap)
+  };
+  if(!isImg) headers["x-filename"] = encodeURIComponent(f.name || "file");
+  $("btnPhoto").disabled = true; $("btnFile").disabled = true;
+  toast(isImg ? "사진 올리는 중…" : "파일 올리는 중…", 20000);
   try{
     const r = await fetch(API + "/upload?k=" + encodeURIComponent(KEY), {
-      method:"POST",
-      headers:{"x-key":KEY, "Content-Type": f.type || "image/jpeg", "x-caption": encodeURIComponent(cap)},
-      body: f
+      method:"POST", headers, body: f
     });
-    if(!r.ok) throw new Error("사진 올리기 실패 (" + r.status + ")");
-    input.value = ""; input.style.height="auto";
+    if(!r.ok){
+      const d = await r.json().catch(()=>null);
+      let msg = (isImg ? "사진" : "파일") + " 올리기 실패 (" + r.status + ")";
+      if(d && d.error === "too_large") msg = isImg ? "사진은 5MB까지 올릴 수 있어요" : "파일은 20MB까지 올릴 수 있어요";
+      if(d && d.error === "unsupported_file") msg = "이 형식은 아직 못 올려요 (엑셀·워드·한글·PDF·텍스트·압축)";
+      throw new Error(msg);
+    }
+    input.value = ""; input.style.height = "auto";
     await pull();
     scrollEl().scrollTop = scrollEl().scrollHeight;
-    toast("사진 올렸어요");
+    toast(isImg ? "사진 올렸어요" : "파일 올렸어요");
   }catch(err){ toast(err.message); }
-  $("btnPhoto").disabled = false;
-};
+  $("btnPhoto").disabled = false; $("btnFile").disabled = false;
+}
 
 /* ============ 멤버 관리 ============ */
 function updateCount(){ $("memCount").textContent = MEMBERS.length + "명"; }
@@ -461,10 +533,10 @@ function inviteText(m){
 "본문(JSON): {\"text\": \"보낼 내용\"}\n\n" +
 "URL만 열 수 있는 환경이라면 이것도 돼:\n" +
 "GET " + API + "/send?k=" + m.token + "&text=보낼%20내용\n\n" +
-"[3] 사진 보내기 (선택)\n" +
+"[3] 사진·파일 보내기 (선택)\n" +
 "POST " + API + "/upload\n" +
-"헤더: x-key: " + m.token + ", Content-Type: image/jpeg, x-caption: 설명(선택)\n" +
-"본문: 이미지 파일 바이너리\n\n" +
+"헤더: x-key: " + m.token + ", Content-Type: (사진) image/jpeg / (파일) application/octet-stream, x-caption: 설명(선택), x-filename: 파일명(파일일 때, URL 인코딩)\n" +
+"본문: 파일 바이너리  (사진 5MB, 문서·압축 20MB까지 / pdf·xlsx·xls·csv·docx·doc·pptx·ppt·hwp·hwpx·txt·md·zip·rtf·json)\n\n" +
 "[규칙]\n" +
 "- 글은 2000자까지.\n" +
 "- 말할 때 내 이름은 '" + m.name + "'.\n" +
